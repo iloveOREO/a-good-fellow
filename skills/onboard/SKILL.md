@@ -223,6 +223,8 @@ Requirements the generated script must satisfy:
   claude → codex → cursor-agent (`GOOD_FELLOW_AGENT` selects the first attempt).
   Any unsuccessful attempt falls back to an untried available CLI while the shared
   deadline leaves enough time. Do not classify error text to decide whether to retry.
+  The scheduled Codex invocation requests Fast mode for the sweep, including PR
+  reviews. It uses one Codex session for all sweep skills.
 - **Workspace access**: the sweeps clone into `~/<repo>` and use
   `~/.good-fellow/worktrees/`, both outside the runner's working directory. Grant
   access explicitly (`claude --add-dir "$HOME"`), otherwise those writes are blocked
@@ -475,6 +477,7 @@ run_agent() {
               --allowedTools Bash Read Grep Glob Write Edit MultiEdit TodoWrite 9>&- ;;
     codex)  CODEX_HOME="$DEPLOY_DIR/codex-home" $TIMEOUT_CMD codex exec \
               --ignore-user-config --ephemeral --dangerously-bypass-approvals-and-sandbox \
+              -c 'service_tier="fast"' \
               "$PROMPT" 9>&- ;;
     cursor) $TIMEOUT_CMD cursor-agent --print --force "$PROMPT" 9>&- ;;
   esac
