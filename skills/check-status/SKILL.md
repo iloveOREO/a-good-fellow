@@ -71,6 +71,7 @@ Classify each run by its final line:
 | `hit the Ns timeout` | the sweep ran out of time; work rolls to the next tick |
 | `<agent> failed (status N); falling back to <other>` | an unsuccessful attempt continued on the next available agent, regardless of error type |
 | `<agent> failed (status N); Ns left is too little to restart` | insufficient shared time remains for another attempt; work rolls to the next tick |
+| `<agent> stopped with Ns left while <PR> is reviewing; continuing it` | the agent ended right after a `reviewing` save; the runner relaunched it on that handoff. Seen every tick, it means the model keeps breaking process-prs §1. |
 | `sweep incomplete after attempts: ...` | all available attempts failed or time ran out; inspect the preceding errors |
 | `FATAL: gh not logged in` | GitHub credentials gone |
 | `FATAL: no authenticated agent CLI` | agent credentials gone |
@@ -129,7 +130,10 @@ VERSION_RUNNER="$DEPLOY_DIR/run-good-fellow.sh"
   minute or two after the tick started and owed work rotated without a receipt—means
   the agent invented its own time requirement. The floor is the only start gate, so
   this is a defect, not a capacity problem: raising `GOOD_FELLOW_MAX_RUNTIME` will not
-  fix it. §5 below covers the runtime side (suggest `/onboard` for a stale runtime).
+  fix it. So is a finished fix or review saved as `reviewing` with minutes left
+  because pushing or replying "needs a fresh tick", or a tick ended early because one
+  point awaits the user's decision. §5 below covers the runtime side (suggest
+  `/onboard` for a stale runtime).
   Also look in the scheduled agent's memory (for Claude,
   `~/.claude/projects/*good-fellow-deploy*/memory/`) for a note that records the
   deferral as a rule—a long run of "deferred again" lines is the tell—and offer to

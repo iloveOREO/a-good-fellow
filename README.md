@@ -18,7 +18,9 @@ as well as GNU/Linux.
    - *Others' PRs*: pulls the code locally and reviews it against your gist's review
      standards. Only critical issues block approval; everything else the standards
      catch (direction, reuse, duplication, waste) is reported as non-blocking
-     findings. No generic summaries or style nits. A clean PR gets a short, concrete review rationale
+     findings. No generic summaries or style nits. Every completed review also lists
+     what it checked and found sound, so later rounds check earlier conclusions
+     instead of rediscovering the code. A clean PR gets a short, concrete review rationale
      (or an approval when you're a requested reviewer); a bare `LGTM` is reserved for
      extremely simple, unambiguous changes. Current markers and your legacy approvals
      pinned to the current HEAD prevent needless re-review.
@@ -257,6 +259,9 @@ this repo.
   into shell commands (PRs are addressed by number).
 - **Idempotent**: a marker authored by the authenticated user prevents duplicate
   replies and re-reviews; copied marker text from other participants is never trusted.
+- **No silent non-replies**: when a sweep reads a human comment, review, or mention
+  addressed to you and decides not to answer it, it posts one short note saying why
+  and what would change that, instead of moving on without a word.
 - **Bounded**: single-instance lock plus an 18-minute timeout per run; never
   force-pushes, closes, or merges anything; the only PR-state mutation is approving a
   clean PR you were asked to review.

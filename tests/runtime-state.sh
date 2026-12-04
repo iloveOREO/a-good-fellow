@@ -586,6 +586,52 @@ assert_eq "$(cut -d ' ' -f 1 "$STUB_AGENT_ATTEMPTS")" claude
 printf '%s\n' "$short_output" | grep -F 'too little to restart' >/dev/null ||
   fail 'failed attempt did not report the exhausted tick budget'
 
+# Early-stop backstop: a clean attempt that just saved a `reviewing` handoff with the
+# floor still fitting is relaunched on it, at most twice; a handoff the attempt did
+# not write never triggers a continuation. The stub ages the attempt marker before
+# "saving", so the newer-than check does not depend on timestamp resolution.
+mkdir -p "$runner_deploy/runtime/skills/process-prs"
+cp -R "$ROOT/skills/process-prs/scripts" "$runner_deploy/runtime/skills/process-prs/"
+export STUB_HANDOFF_FIXTURE="$dup_new"
+export STUB_SAVES="$TEMP_ROOT/stub-saves"
+cat > "$runner_home/.local/bin/claude" <<'EARLY_STOP_STUB'
+#!/usr/bin/env bash
+state="$HOME/.good-fellow"
+printf 'claude %s\n' "$(printf '%s\n' "$2" | head -1 | cut -c 1-40)" >> "$STUB_AGENT_ATTEMPTS"
+saves=$(cat "$STUB_SAVES")
+if [ "$saves" -gt 0 ]; then
+  printf '%s\n' $((saves - 1)) > "$STUB_SAVES"
+  touch -t 200001010000 "$state/.attempt-started"
+  cp "$STUB_HANDOFF_FIXTURE" "$state/"
+fi
+exit 0
+EARLY_STOP_STUB
+chmod +x "$runner_home/.local/bin/claude"
+fixture_copy="$runner_home/.good-fellow/${dup_new##*/}"
+
+for case in always once never; do
+  case "$case" in
+    always) printf '9\n' > "$STUB_SAVES"; expected=3 ;;
+    once) printf '1\n' > "$STUB_SAVES"; expected=2 ;;
+    never)
+      printf '0\n' > "$STUB_SAVES"; expected=1
+      cp "$dup_new" "$fixture_copy"; touch -t 200001010000 "$fixture_copy" ;;
+  esac
+  : > "$STUB_AGENT_ATTEMPTS"
+  early_output=$(HOME="$runner_home" CLAUDE_CODE_OAUTH_TOKEN=test "$runner" 2>&1)
+  assert_eq "$(wc -l < "$STUB_AGENT_ATTEMPTS" | tr -d ' ')" "$expected"
+  printf '%s\n' "$early_output" | grep -F 'done (status 0)' >/dev/null ||
+    fail "early-stop $case did not finish cleanly"
+  if [ "$expected" -gt 1 ]; then
+    printf '%s\n' "$early_output" | grep -F 'owner/repi 2 is reviewing; continuing it' >/dev/null ||
+      fail "early-stop $case did not log the continuation"
+    assert_eq "$(sed -n 2p "$STUB_AGENT_ATTEMPTS")" 'claude You are continuing an unattended good-fe'
+  elif printf '%s\n' "$early_output" | grep -F 'continuing it' >/dev/null; then
+    fail 'an untouched handoff triggered a continuation'
+  fi
+  rm -f "$fixture_copy"
+done
+
 # Run the exact deployment-retention block from onboard against controlled names.
 for suffix in 1 2 3 4 5; do
   mkdir -p "$runner_home/.good-fellow/deploy-$suffix"
@@ -711,5 +757,44 @@ assert_eq "$(git -C "$maintenance_state/source" rev-parse HEAD)" "$expected_sour
 assert_eq "$(cat "$maintenance_state/maintenance-source-updated")" "$expected_source_head"
 grep -F "source_updated=$expected_source_head" "$TEMP_ROOT/maintenance-source.out" >/dev/null ||
   fail 'maintenance did not report the source fast-forward'
+
+# A rate-limited REST search switches the rest of the run to GraphQL search, and bot
+# and deleted authors resolve to their REST login so rows match what handoffs and REST
+# emit. One bot costs one lookup across both rounds; a deleted author is looked up per PR.
+inventory_bin="$TEMP_ROOT/inventory-bin"
+mkdir -p "$inventory_bin"
+cat > "$inventory_bin/gh" <<'GH_STUB'
+#!/usr/bin/env bash
+case "$*" in
+  'api user --jq .login') printf 'viewer\n' ;;
+  *search/issues*)
+    printf 'x\n' >> "$STUB_REST_SEARCHES"
+    printf 'gh: You have exceeded a secondary rate limit (HTTP 403)\n' >&2
+    exit 1 ;;
+  'api graphql '*review-requested:viewer*) printf 'META\t0\tfalse\t0\n' ;;
+  'api graphql '*)
+    printf 'META\t4\tfalse\t4\n'
+    printf 'ITEM\thttps://api.github.com/repos/acme/app\t1\tviewer\thttps://github.com/acme/app/pull/1\tfalse\n'
+    printf 'ITEM\thttps://api.github.com/repos/acme/app\t2\t-Bot:copilot-swe-agent\thttps://github.com/acme/app/pull/2\ttrue\n'
+    printf 'ITEM\thttps://api.github.com/repos/acme/app\t3\t-Bot:copilot-swe-agent\thttps://github.com/acme/app/pull/3\tfalse\n'
+    printf 'ITEM\thttps://api.github.com/repos/acme/app\t4\t-\thttps://github.com/acme/app/pull/4\tfalse\n' ;;
+  'api repos/acme/app/pulls/2 --jq .user.login') printf 'pulls/2\n' >> "$STUB_AUTHOR_LOOKUPS"; printf 'Copilot\n' ;;
+  'api repos/acme/app/pulls/4 --jq .user.login') printf 'pulls/4\n' >> "$STUB_AUTHOR_LOOKUPS"; printf 'ghost\n' ;;
+  *) printf 'unexpected inventory gh invocation: %s\n' "$*" >&2; exit 64 ;;
+esac
+GH_STUB
+chmod +x "$inventory_bin/gh"
+inventory_output=$(PATH="$inventory_bin:$PATH" STUB_REST_SEARCHES="$TEMP_ROOT/rest-searches" \
+  STUB_AUTHOR_LOOKUPS="$TEMP_ROOT/author-lookups" \
+  "$ROOT/skills/process-prs/scripts/pr-inventory.sh" 2> "$TEMP_ROOT/inventory.err")
+assert_eq "$inventory_output" "$(printf '%s\n' \
+  $'https://api.github.com/repos/acme/app\t1\tviewer\thttps://github.com/acme/app/pull/1\tfalse' \
+  $'https://api.github.com/repos/acme/app\t2\tCopilot\thttps://github.com/acme/app/pull/2\ttrue' \
+  $'https://api.github.com/repos/acme/app\t3\tCopilot\thttps://github.com/acme/app/pull/3\tfalse' \
+  $'https://api.github.com/repos/acme/app\t4\tghost\thttps://github.com/acme/app/pull/4\tfalse')"
+assert_eq "$(wc -l < "$TEMP_ROOT/rest-searches" | tr -d ' ')" 1
+assert_eq "$(tr '\n' ' ' < "$TEMP_ROOT/author-lookups")" 'pulls/2 pulls/4 '
+grep -F 'using GraphQL search' "$TEMP_ROOT/inventory.err" >/dev/null ||
+  fail 'inventory did not report the GraphQL fallback'
 
 printf 'runtime state tests passed\n'
