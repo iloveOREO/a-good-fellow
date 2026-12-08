@@ -40,8 +40,9 @@ paths or receipt keys. Null `last_read_at` is normalized to `-`, matching the he
   pull request. If ownership cannot be verified, leave the notification unread.
   Queue confirmed own-PR rows for Step 4. When feedback arrives after the PR sweep,
   leave it unread for the next PR sweep unless a fresh coverage receipt matches.
-  Do not post a proposed fix, a no-reply note, or an acknowledgment in place of the
-  owner's code fix, and do not start deep PR work during notification cleanup.
+  Report newly queued feedback on GitHub as described in Step 4. The progress
+  comment leaves the fix with the owner sweep. Do not start deep PR work during
+  notification cleanup.
 - `subject.type` = Discussion and `reason` = `mention` → **owned by
   `join-discussions`**. Queue for Step 4.
 - CI/security/release chatter (`subject.type` Release, check-suite failures on repos
@@ -154,6 +155,25 @@ mark read only when that read proves one of these terminal conditions:
   without a matching receipt stays unread, even if the owner sweep already visited
   it before the feedback arrived.
 - Discussion: closed.
+
+**Visible handoff for late own-PR feedback.** When an open own PR has substantive
+new code feedback and no covering receipt or prior response, use the complete
+`pr-review-guard.sh` snapshot and ledger to identify the feedback. Post one PR
+conversation comment, grouping the newly queued items for that PR. Link the source
+feedback, say what remains to be checked or fixed, and state that it is queued for
+`process-prs`. Describe only work actually done. End with the required signature
+and `<!-- good-fellow:v1 action=queued re=<node-id>[,<node-id>...] -->`.
+Before posting, use the guard's `verify-external` and the normal comment write rules.
+Only an authenticated, unedited, unminimized prior update covering the same items
+and their current substance suppresses this progress comment. Exclude bare
+acknowledgments and our own progress markers from candidate feedback. Apply the
+cleanup cutoff. If the snapshot, write, or reconciliation fails, leave the row
+unread and report the reason in the run log.
+
+A queued comment is progress only. Leave the notification unread and record no
+coverage receipt. A confirmed push and verification of the remote PR branch belong
+to `process-prs`. The final summary lists queued comments separately from completed
+work.
 
 Immediately before any routed PATCH, refresh its compact notification row. If
 it is no longer unread, or `updated_at`/`last_read_at` changed since the receipt or

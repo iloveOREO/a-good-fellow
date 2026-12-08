@@ -86,8 +86,12 @@ receipts leave inbox work unread but do not block queue progress:
 
 Record coverage for PR `comment` and `mention` rows only on a PR authored by the
 authenticated user. Before recording, judge the feedback in the complete guarded
-snapshot. For an actionable defect, push and verify the code fix before recording
-coverage. A comment suggesting the fix or a blocked handoff is not coverage. If new
+snapshot. For an actionable defect, complete the required checks, push the fix, and
+re-read GitHub to verify that the current PR head contains the fix commit before
+reporting it as fixed or recording coverage. For the shared-branch exception, verify
+the pushed fix in its separate open PR and report that PR as awaiting merge.
+Local edits, passing tests, a local commit, a failed or unconfirmed push, and
+`action=queued` progress comments all leave the feedback pending. If new
 feedback arrives after this item is finalized, the notification pass keeps it unread
 for the next `process-prs` sweep.
 
@@ -385,6 +389,11 @@ once—never force, rebase, or retry a stale decision. An item that spans many f
 providers is still started now (§1) and carried across ticks as "Fixes larger than one
 tick" describes. When the head is a shared integration branch, the fix goes through the
 separate PR above instead of this push.
+
+Before replying that an actionable defect is fixed, verify the pushed fix on the
+remote PR as in §1. Treat a notification sweep's `action=queued` comment as a
+pointer to pending feedback, never as an answer that settles it or a reason to
+skip the code fix. Preserve unfinished code work in the normal handoff.
 
 **create-pr's base-sync step does not apply here.** That step exists because a branch
 about to become a *new* PR must not open behind its base. This branch is already the
