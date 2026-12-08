@@ -34,11 +34,19 @@ paths or receipt keys. Null `last_read_at` is normalized to `-`, matching the he
 
 - `reason` = `review_requested`, or `reason` = `assign` on a PR/issue → **owned by
   `process-prs` / `fix-assigned-issues`**. Queue for Step 4; do not reply here.
+- PR `comment` or `mention` on an open PR authored by the authenticated user →
+  **owned by `process-prs`**, including reviews and inline review replies delivered
+  as ordinary comment notifications. Verify authorship and state from the canonical
+  pull request. If ownership cannot be verified, leave the notification unread.
+  Queue confirmed own-PR rows for Step 4. When feedback arrives after the PR sweep,
+  leave it unread for the next PR sweep unless a fresh coverage receipt matches.
+  Do not post a proposed fix, a no-reply note, or an acknowledgment in place of the
+  owner's code fix, and do not start deep PR work during notification cleanup.
 - `subject.type` = Discussion and `reason` = `mention` → **owned by
   `join-discussions`**. Queue for Step 4.
 - CI/security/release chatter (`subject.type` Release, check-suite failures on repos
   the user doesn't own, dependabot noise) → no reply; mark read.
-- Everything else (comments on the user's issues/PRs, mentions in issue threads,
+- Everything else (comments on the user's issues, mentions in issue threads,
   replies to the user's comments) → candidate for a reply.
 
 ## 3. Decide and reply
@@ -141,6 +149,10 @@ mark read only when that read proves one of these terminal conditions:
   remaining team request is actionable unless non-membership is conclusive.
 - PR/issue with `assign`: closed/merged, or the authenticated user is no longer an
   assignee.
+- Own-PR `comment` or `mention`: closed or merged. A reply that acknowledges the
+  problem or describes a future fix does not cover actionable feedback. An open PR
+  without a matching receipt stays unread, even if the owner sweep already visited
+  it before the feedback arrived.
 - Discussion: closed.
 
 Immediately before any routed PATCH, refresh its compact notification row. If

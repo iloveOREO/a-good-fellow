@@ -40,7 +40,7 @@ else
   "$QUEUE_TOOL" order "$INVENTORY_FILE" > "$ORDERED_FILE"
 fi
 gh api /notifications --paginate --jq '.[] |
-  select((.reason=="review_requested" or .reason=="assign") and
+  select((.reason=="review_requested" or .reason=="assign" or .reason=="comment" or .reason=="mention") and
     .subject.type=="PullRequest") | [.id,.repository.url,.subject.url] | @tsv' \
   > "$NOTIFICATIONS_FILE" || printf '' > "$NOTIFICATIONS_FILE"
 ```
@@ -83,6 +83,13 @@ For a covered result, capture `COVERAGE_STATE` after its last mutation. For ever
 `REPO_URL` + `$REPO_URL/pulls/$NUMBER` notification match, observe the unread version,
 verify PR state after that observation, record it, then advance once. Missing/failed
 receipts leave inbox work unread but do not block queue progress:
+
+Record coverage for PR `comment` and `mention` rows only on a PR authored by the
+authenticated user. Before recording, judge the feedback in the complete guarded
+snapshot. For an actionable defect, push and verify the code fix before recording
+coverage. A comment suggesting the fix or a blocked handoff is not coverage. If new
+feedback arrives after this item is finalized, the notification pass keeps it unread
+for the next `process-prs` sweep.
 
 Derive `OWNER`/`REPO` from the already validated inventory `REPO_URL`; obtain `HEAD`
 from `COVERAGE_STATE`; set `OUTCOME` to the exact finalized table result; and take
