@@ -481,14 +481,26 @@ TIMEOUT_CMD=$(timeout_cmd_for "$MAX_RUNTIME")
 # both outside REPO_DIR; without it those writes are blocked and nobody is present to
 # approve them, so the run would fail silently.
 run_agent() {
+  local codex_model codex_prompt
   case "$1" in
     claude) $TIMEOUT_CMD claude -p "$PROMPT" --add-dir "$HOME" \
               --disable-slash-commands \
               --allowedTools Bash Read Grep Glob Write Edit MultiEdit TodoWrite 9>&- ;;
-    codex)  CODEX_HOME="$DEPLOY_DIR/codex-home" $TIMEOUT_CMD codex exec \
+    codex)
+      codex_model=gpt-6.2-sol
+      codex_prompt=$PROMPT
+      if [ "${GOOD_FELLOW_DRY_RUN:-0}" != 1 ]; then
+        codex_prompt="$PROMPT
+
+This Codex invocation explicitly selects model ID $codex_model. In GitHub
+signatures for work performed in this invocation, print that full model ID
+verbatim. Use the same full ID in any model attribution in the body."
+      fi
+      CODEX_HOME="$DEPLOY_DIR/codex-home" $TIMEOUT_CMD codex exec \
               --ignore-user-config --ephemeral --dangerously-bypass-approvals-and-sandbox \
+              --model "$codex_model" \
               -c 'service_tier="fast"' \
-              "$PROMPT" 9>&- ;;
+              "$codex_prompt" 9>&- ;;
     cursor) $TIMEOUT_CMD cursor-agent --print --force "$PROMPT" 9>&- ;;
   esac
 }
