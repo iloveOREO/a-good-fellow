@@ -487,7 +487,7 @@ run_agent() {
               --disable-slash-commands \
               --allowedTools Bash Read Grep Glob Write Edit MultiEdit TodoWrite 9>&- ;;
     codex)
-      codex_model=gpt-6.2-sol
+      codex_model=gpt-6.3-astra
       codex_prompt=$PROMPT
       if [ "${GOOD_FELLOW_DRY_RUN:-0}" != 1 ]; then
         codex_prompt="$PROMPT
@@ -499,6 +499,7 @@ verbatim. Use the same full ID in any model attribution in the body."
       CODEX_HOME="$DEPLOY_DIR/codex-home" $TIMEOUT_CMD codex exec \
               --ignore-user-config --ephemeral --dangerously-bypass-approvals-and-sandbox \
               --model "$codex_model" \
+              -c 'model_reasoning_effort="medium"' \
               -c 'service_tier="fast"' \
               "$codex_prompt" 9>&- ;;
     cursor) $TIMEOUT_CMD cursor-agent --print --force "$PROMPT" 9>&- ;;
