@@ -841,7 +841,7 @@ self_mentions() {
 }
 
 # Hourly safety net. It runs no agent itself: it compares every open item with the state
-# of its last finished job and revisit authored PRs with failing CI. This is also what
+# of its last finished job and revisits authored PRs with failing CI. This is also what
 # notices work that sends no notification: a conflict, red CI, or CI turning green.
 sweep() {
   local now last since type query rows repo number fp settled draft rest id failed=0 queued=0 owner dir open=" "
