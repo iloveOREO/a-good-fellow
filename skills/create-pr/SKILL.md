@@ -1,6 +1,6 @@
 ---
 name: create-pr
-description: Turn uncommitted changes in a working tree into a pull request - review the diff for bugs, write a clear commit, push the branch, and open a GitHub PR with a well-structured body and the good-fellow marker. Use when the user asks to create a PR, commit and open a pull request, or when another good-fellow skill has a finished fix to ship.
+description: Turn uncommitted changes, or commits ahead of the base, in a working tree into a pull request - review the diff for bugs, write a clear commit, push the branch, and open a GitHub PR with a well-structured body and the good-fellow marker. Use when the user asks to create a PR, commit and open a pull request, or when another good-fellow skill has a finished fix to ship.
 ---
 
 # Create PR
@@ -25,19 +25,28 @@ git branch --show-current
 - Refuse to run on the repo's default branch or on a branch the user checked out in
   their own working tree — this skill only ships branches created per conventions §3
   (`good-fellow/*`) or the user's explicit current branch when invoked manually.
-- Refuse if there are no changes.
+- Resolve `BASE` and fetch it into `$BASE_REF` exactly as §4's first
+  block does (§4 reuses it), then take the fork point:
+  `FORK=$(git -C <worktree> merge-base HEAD "$BASE_REF")`.
+  Commits already on the branch—tested increments a caller committed, possibly in an
+  earlier run—are changes too. Refuse only when the worktree is clean **and**
+  `git -C <worktree> rev-list --count "$FORK..HEAD"` is 0.
 
 ## 2. Self-review the diff
 
-Read the full `git diff` (plus untracked files). Check for: debug leftovers,
-accidental file inclusions (lockfiles, secrets, editor junk), broken imports, logic
-errors. Fix what you find. If a secret is staged, stop and report — never push it.
+Read the full branch diff, not just what is uncommitted: `git -C <worktree> diff
+"$FORK"` (committed increments plus working-tree edits) plus untracked files. Check
+for: debug leftovers, accidental file inclusions (lockfiles, secrets, editor junk),
+broken imports, logic errors, and recurring database queries that poll too often or
+without a usable index (conventions §8). Fix what you find. If a
+secret is staged, stop and report — never push it.
 
 ## 3. Commit
 
-Group the changes into one commit (or a few logical ones) with a message in the
-repository's existing style (`git log --oneline -15` to sample). Subject line explains
-*why*, not just *what*. Commit only files related to the task.
+Skip this step when nothing is left uncommitted (the caller already committed every
+increment); otherwise group the changes into one commit (or a few logical ones) with a
+message in the repository's existing style (`git log --oneline -15` to sample).
+Subject line explains *why*, not just *what*. Commit only files related to the task.
 
 This skill runs unattended, so satisfy the commit preconditions in conventions §6
 first (identity resolvable, credential helper present) and **never invoke an editor** —
@@ -68,7 +77,9 @@ checked out (conventions §3):
 BASE=${BASE_OVERRIDE:-$(gh repo view "$(git -C <worktree> remote get-url origin)" \
   --json defaultBranchRef --jq .defaultBranchRef.name)}
 git -C <worktree> ls-remote --exit-code --heads origin "$BASE" >/dev/null
-git -C <worktree> fetch origin "$BASE:refs/good-fellow/base/$BASE" --force
+# a ref of this item alone (conventions §9): another job may delete a shared one
+BASE_REF="refs/good-fellow/item/$(basename <worktree>)/base/$BASE"
+git -C <worktree> fetch origin "$BASE:$BASE_REF" --force
 ```
 
 An explicit base must come from validated repository data (the caller's ledger
@@ -85,14 +96,15 @@ How to replay depends on whether an earlier tick already published this branch
 | Branch on origin | Action |
 |---|---|
 | absent (the normal case) | rebase onto the fetched tip |
+| absent, but `git -C <worktree> rev-list --merges "$FORK..HEAD"` lists a merge the caller made to resolve a conflict | merge the base tip in; a rebase would flatten that merge and lose its resolution |
 | present | **never rebase** — rewriting a published branch needs a force-push, forbidden by conventions §3 and §6. Merge the base tip in instead, which keeps the push fast-forward |
 
 ```bash
 GIT_EDITOR=true git -C <worktree> -c user.name="$GF_NAME" -c user.email="$GF_MAIL" \
-  rebase "refs/good-fellow/base/$BASE"
-# published branch instead:
+  rebase "$BASE_REF"
+# published branch, or one carrying a conflict-resolving merge, instead:
 GIT_EDITOR=true git -C <worktree> -c user.name="$GF_NAME" -c user.email="$GF_MAIL" \
-  merge --no-edit "refs/good-fellow/base/$BASE"
+  merge --no-edit "$BASE_REF"
 ```
 
 Both write commits, so both need the same per-command identity as §3 and must never
@@ -151,7 +163,7 @@ the decision onto the new tip — abandon as in §4 and let the next sweep recap
 Once the push succeeded, drop the private base ref:
 
 ```bash
-git -C <worktree> update-ref -d "refs/good-fellow/base/$BASE"
+git -C <worktree> update-ref -d "$BASE_REF"
 ```
 
 Body structure (language per gist / repo norms):
@@ -159,6 +171,8 @@ Body structure (language per gist / repo norms):
 - What & why — one short paragraph.
 - Key changes — brief bullet list.
 - How it was verified — tests run, or honest "not tested" note.
+- For a recurring database query: its interval, why that delay is acceptable, and the
+  index it uses (conventions §8).
 - `Fixes #<n>` when an issue number was given.
 - The visible signature line, then the marker line (conventions §4):
   `— good-fellow GitHub commit …<last 8 SHA characters>, <full model name and version>, instructions ~<word count> words (rev <fingerprint>)` followed by
