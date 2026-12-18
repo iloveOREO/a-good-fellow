@@ -1238,6 +1238,19 @@ GOOD_FELLOW_STATE_DIR="$maintenance_state" GOOD_FELLOW_SYNC_INTERVAL_SECONDS=999
   fail 'an update older than the deployment was offered again'
 [ ! -e "$maintenance_state/maintenance-source-updated" ] || fail 'a stale update marker was kept'
 
+# A failed local deploy sync must stop the update and remain due.
+git -C "$maintenance_state/source" update-ref refs/remotes/origin/deploy "$expected_source_head"
+git -C "$maintenance_state/source" branch --set-upstream-to=origin/deploy >/dev/null
+printf '#!/bin/sh\nexit 1\n' > "$maintenance_state/sync-deploy.sh"
+chmod +x "$maintenance_state/sync-deploy.sh"
+printf '0\n' > "$maintenance_state/maintenance-last-check"
+PATH="$maintenance_bin:$PATH" STUB_MAINTENANCE_CALLS="$maintenance_calls" \
+  STUB_MAINTENANCE_GIST="$maintenance_gist" GOOD_FELLOW_STATE_DIR="$maintenance_state" \
+  "$MAINTENANCE" "$source_checkout" > "$TEMP_ROOT/deploy-failure" 2>&1 &&
+  fail 'deploy hook failure was ignored'
+grep -F 'deploy sync failed' "$TEMP_ROOT/deploy-failure" >/dev/null || fail 'missing deploy error'
+assert_eq "$(cat "$maintenance_state/maintenance-last-check")" 0
+
 # A rate-limited REST search switches the rest of the run to GraphQL search, and bot
 # and deleted authors resolve to their REST login so rows match what handoffs and REST
 # emit. One bot costs one lookup across both rounds; a deleted author is looked up per PR.

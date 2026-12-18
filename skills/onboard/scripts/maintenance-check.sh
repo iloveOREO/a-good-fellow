@@ -139,6 +139,9 @@ if [ -n "$BOOTSTRAP_REPO" ] && git -C "$BOOTSTRAP_REPO" rev-parse --git-dir >/de
       upstream=$(git -C "$MANAGED_SOURCE" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || true)
       if [ -z "$upstream" ]; then
         log 'managed source has no upstream; preserving it'
+      elif [ "$upstream" = origin/deploy ] && [ -x "$STATE_DIR/sync-deploy.sh" ] &&
+           ! "$STATE_DIR/sync-deploy.sh"; then
+        fail 'deploy sync failed; inspect the maintenance log and resolve any merge or test failure before retrying'
       elif ! GIT_TERMINAL_PROMPT=0 git -C "$MANAGED_SOURCE" fetch --quiet origin; then
         fail 'could not fetch the a-good-fellow repository; leaving the check due for retry'
       else

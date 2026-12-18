@@ -282,7 +282,9 @@ Requirements the generated script must satisfy:
   three newest real `deploy-*` directories and remove older immutable deployments,
   never one that a running job still reads.
 - **Token-free maintenance gate**: the sweep queues a `maintenance` job that runs the
-  bundled `maintenance-check.sh`. It stays offline between checks (48 hours by default),
+  bundled `maintenance-check.sh`. When tracking `origin/deploy`, a due check first runs
+  the optional machine-local `~/.good-fellow/sync-deploy.sh` before fetching. Its failure
+  leaves the active deployment in place and the check due for retry. It stays offline between checks (48 hours by default),
   compares gist content without model context, preserves local edits/conflicts, and
   fast-forwards only its private managed source under `~/.good-fellow/source` (never
   the user's checkout). It starts an agent, in upgrade mode, only when source code
