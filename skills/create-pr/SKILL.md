@@ -25,9 +25,9 @@ git branch --show-current
 - Refuse to run on the repo's default branch or on a branch the user checked out in
   their own working tree — this skill only ships branches created per conventions §3
   (`good-fellow/*`) or the user's explicit current branch when invoked manually.
-- Resolve `BASE` and fetch it into `refs/good-fellow/base/$BASE` exactly as §4's first
+- Resolve `BASE` and fetch it into `$BASE_REF` exactly as §4's first
   block does (§4 reuses it), then take the fork point:
-  `FORK=$(git -C <worktree> merge-base HEAD "refs/good-fellow/base/$BASE")`.
+  `FORK=$(git -C <worktree> merge-base HEAD "$BASE_REF")`.
   Commits already on the branch—tested increments a caller committed, possibly in an
   earlier run—are changes too. Refuse only when the worktree is clean **and**
   `git -C <worktree> rev-list --count "$FORK..HEAD"` is 0.
@@ -37,7 +37,9 @@ git branch --show-current
 Read the full branch diff, not just what is uncommitted: `git -C <worktree> diff
 "$FORK"` (committed increments plus working-tree edits) plus untracked files. Check
 for: debug leftovers, accidental file inclusions (lockfiles, secrets, editor junk),
-broken imports, logic errors. Fix what you find. If a secret is staged, stop and report — never push it.
+broken imports, logic errors, and recurring database queries that poll too often or
+without a usable index (conventions §8). Fix what you find. If a
+secret is staged, stop and report — never push it.
 
 ## 3. Commit
 
@@ -75,7 +77,9 @@ checked out (conventions §3):
 BASE=${BASE_OVERRIDE:-$(gh repo view "$(git -C <worktree> remote get-url origin)" \
   --json defaultBranchRef --jq .defaultBranchRef.name)}
 git -C <worktree> ls-remote --exit-code --heads origin "$BASE" >/dev/null
-git -C <worktree> fetch origin "$BASE:refs/good-fellow/base/$BASE" --force
+# a ref of this item alone (conventions §9): another job may delete a shared one
+BASE_REF="refs/good-fellow/item/$(basename <worktree>)/base/$BASE"
+git -C <worktree> fetch origin "$BASE:$BASE_REF" --force
 ```
 
 An explicit base must come from validated repository data (the caller's ledger
@@ -92,14 +96,15 @@ How to replay depends on whether an earlier tick already published this branch
 | Branch on origin | Action |
 |---|---|
 | absent (the normal case) | rebase onto the fetched tip |
+| absent, but `git -C <worktree> rev-list --merges "$FORK..HEAD"` lists a merge the caller made to resolve a conflict | merge the base tip in; a rebase would flatten that merge and lose its resolution |
 | present | **never rebase** — rewriting a published branch needs a force-push, forbidden by conventions §3 and §6. Merge the base tip in instead, which keeps the push fast-forward |
 
 ```bash
 GIT_EDITOR=true git -C <worktree> -c user.name="$GF_NAME" -c user.email="$GF_MAIL" \
-  rebase "refs/good-fellow/base/$BASE"
-# published branch instead:
+  rebase "$BASE_REF"
+# published branch, or one carrying a conflict-resolving merge, instead:
 GIT_EDITOR=true git -C <worktree> -c user.name="$GF_NAME" -c user.email="$GF_MAIL" \
-  merge --no-edit "refs/good-fellow/base/$BASE"
+  merge --no-edit "$BASE_REF"
 ```
 
 Both write commits, so both need the same per-command identity as §3 and must never
@@ -158,7 +163,7 @@ the decision onto the new tip — abandon as in §4 and let the next sweep recap
 Once the push succeeded, drop the private base ref:
 
 ```bash
-git -C <worktree> update-ref -d "refs/good-fellow/base/$BASE"
+git -C <worktree> update-ref -d "$BASE_REF"
 ```
 
 Body structure (language per gist / repo norms):
@@ -166,6 +171,8 @@ Body structure (language per gist / repo norms):
 - What & why — one short paragraph.
 - Key changes — brief bullet list.
 - How it was verified — tests run, or honest "not tested" note.
+- For a recurring database query: its interval, why that delay is acceptable, and the
+  index it uses (conventions §8).
 - `Fixes #<n>` when an issue number was given.
 - The visible signature line, then the marker line (conventions §4):
   `— good-fellow GitHub commit …<last 8 SHA characters>, <full model name and version>, instructions ~<word count> words (rev <fingerprint>)` followed by

@@ -14,6 +14,12 @@ Resolve `<repo-root>/skills/reply-notifications/scripts/notification-receipts.sh
 `https://api.github.com/repos/<owner>/<repo>` derived from validated repository data,
 never issue text.
 
+**Targeted run** (conventions §9): the prompt names one issue. Skip the search in §1
+and take that issue plus its own notifications. If it is closed or not assigned to the
+user, delete only this issue's local checkpoint
+(`rm -rf "$HOME/.good-fellow/issue-checkpoints/<owner>-<repo>-<n>"`), do nothing else
+here, and go on to the next skill.
+
 ## 1. Find assigned issues
 
 ```bash
@@ -107,7 +113,7 @@ same repo. Never touch the user's checked-out branch.
 Create the branch from the repo's default branch tip:
 
 ```bash
-git -C ~/<repo> worktree add --no-track ~/.good-fellow/worktrees/<repo>-issue-<n> -b good-fellow/issue-<n> origin/<default>
+git -C ~/<repo> worktree add --no-track ~/.good-fellow/worktrees/<owner>-<repo>-issue-<n> -b good-fellow/issue-<n> origin/<default>
 ```
 
 To resume an `in-progress` checkpoint (Step 2), cut the worktree from the published
@@ -117,7 +123,7 @@ unexplained branch:
 
 ```bash
 git -C ~/<repo> fetch origin "good-fellow/issue-<n>:refs/good-fellow/issue-<n>" --force
-git -C ~/<repo> worktree add --no-track ~/.good-fellow/worktrees/<repo>-issue-<n> -b good-fellow/issue-<n> refs/good-fellow/issue-<n>
+git -C ~/<repo> worktree add --no-track ~/.good-fellow/worktrees/<owner>-<repo>-issue-<n> -b good-fellow/issue-<n> refs/good-fellow/issue-<n>
 ```
 
 A local checkpoint (Step 4) carries work that never reached a commit. When
@@ -141,7 +147,7 @@ once — the branch lives in our own `good-fellow/` namespace, so removing it ca
 touch the user's work:
 
 ```bash
-git -C ~/<repo> worktree remove --force ~/.good-fellow/worktrees/<repo>-issue-<n>
+git -C ~/<repo> worktree remove --force ~/.good-fellow/worktrees/<owner>-<repo>-issue-<n>
 git -C ~/<repo> worktree prune
 git -C ~/<repo> branch -D good-fellow/issue-<n>
 ```
@@ -154,6 +160,9 @@ working tree (conventions §3).
 - Reproduce/understand the issue from the code, not just the issue text.
 - Keep the change minimal and in the codebase's existing style; reuse existing
   utilities rather than adding new ones.
+- Match the cost of the fix to the size of the problem. An issue about a few users' bad
+  data rarely justifies a new polling job; before adding or altering any recurring
+  database query, work through conventions §8.
 - Run the repo's tests (or at least those covering the touched area) when a test
   command is discoverable (CI config, package scripts, Makefile) and cheap to run. A
   fix with failing tests must not be shipped — fix it or post a `declined` comment
@@ -195,14 +204,15 @@ the branch onto the current base tip, pushes, and opens the PR with `Fixes #<n>`
 signature and marker). Then comment on the issue linking the PR, with the signature
 and marker (conventions §4). If create-pr
 abandons the run on a base conflict it cannot resolve mechanically, nothing was pushed
-and there is no PR to link: leave the issue for the next sweep, record no receipt, and
-report the conflicting paths. On success remove the worktree AND delete the local
+and there is no PR to link: leave the issue for the next sweep (in a targeted run, the
+`wake-at` of conventions §9, an hour ahead), record no receipt, and report the
+conflicting paths. On success remove the worktree AND delete the local
 branch — the PR and the remote branch carry the work, while a leftover local branch
 only sets a trap for the user's next `git checkout <branch>` (it wins over the
 remote branch and may be stale):
 
 ```bash
-git -C ~/<repo> worktree remove ~/.good-fellow/worktrees/<repo>-issue-<n>
+git -C ~/<repo> worktree remove ~/.good-fellow/worktrees/<owner>-<repo>-issue-<n>
 git -C ~/<repo> worktree prune
 git -C ~/<repo> branch -D good-fellow/issue-<n>
 git -C ~/<repo> update-ref -d refs/good-fellow/issue-<n> 2>/dev/null || true  # resumed runs only
@@ -236,7 +246,8 @@ actually rejects a subject that moved meanwhile.
 - `fixed`: a user-authored open PR was verified to close this issue, or **create-pr**
   successfully opened such a PR.
 - `answered`: the answer comment succeeded, or a current authenticated-user answer is
-  verified to cover the issue's latest state.
+  verified to cover the issue's latest state. A resource notice (conventions §7) is
+  never such an answer.
 - `clarified`: the clarifying comment succeeded, or a current authenticated-user
   clarification is verified to cover the issue's latest state.
 - `declined`: a concrete refusal/non-completion comment satisfying Step 2 succeeded,
